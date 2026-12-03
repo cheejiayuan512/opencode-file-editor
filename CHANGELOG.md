@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **Added: BSL (1C) syntax highlighting in the configurator's colours.** `.bsl`
+  and `.os` files are tokenised with the Russian and English keywords, `//`
+  comments, `"` strings with `""` escapes and `|` continuation lines, date
+  literals, `&НаСервере` directives and `#Область` preprocessor words. The
+  palette matches the one 1C developers read in the configurator, in both light
+  and dark themes. `Ctrl/Cmd+/` comments BSL lines with `//`.
+- **Changed: a file past the highlight caps is coloured by window instead of
+  staying plain.** Real 1C form modules run to hundreds of kilobytes; the panel
+  now tokenises only the visible rows plus a margin and follows the scroll, so
+  the overlay stays cheap at any file size. The full-highlight caps rose to
+  250 000 characters and 25 000 tokens.
+
 - **Fixed: the table cap was off by one.** A CSV/TSV with exactly as many rows
   as the cap claimed it had been truncated, and a final row without a trailing
   newline could slip past the cap entirely. The limit now counts data rows and
