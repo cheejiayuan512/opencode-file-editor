@@ -118,6 +118,19 @@ test("ignores an entry that claims to be its own parent", () => {
   );
 });
 
+test("gives every row a unique path, so the rail can key rows by it", () => {
+  const children = (path) =>
+    ({
+      "": [entry("src", true), entry("src", true), entry("README.md")],
+      src: [entry("src/a.ts"), entry("src\\a.ts"), entry("README.md")],
+    })[path] ?? [];
+  const { rows } = flattenTree(children, () => true, () => undefined);
+  const paths = rows.map((row) => row.path);
+
+  assert.deepEqual(paths, ["src", "src/a.ts", "README.md"]);
+  assert.equal(new Set(paths).size, paths.length);
+});
+
 test("lists the directories above a file", () => {
   assert.deepEqual(ancestorsOf("src/gui.tsx"), ["src"]);
   assert.deepEqual(ancestorsOf("a/b/c.ts"), ["a", "a/b"]);

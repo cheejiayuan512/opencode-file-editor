@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Fixed: expanding or collapsing a folder scrolled the file tree to the top.**
+  Every toggle and every finished folder load rebuilt every row, because the
+  rows were new objects each time and the list matched them by identity. The
+  clicked button lost focus partway through the swap, and the pane lost its
+  place. Rows are now matched by path, so only the clicked folder's row updates
+  and its children are inserted below it; the scroll position and keyboard
+  focus stay where they were.
 - **Fixed: the table cap was off by one.** A CSV/TSV with exactly as many rows
   as the cap claimed it had been truncated, and a final row without a trailing
   newline could slip past the cap entirely. The limit now counts data rows and
