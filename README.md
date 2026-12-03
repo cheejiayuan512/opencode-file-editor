@@ -69,8 +69,12 @@ open them to try the panel.</sub>
 - **CSV/TSV table view** with row numbers and zebra rows (RFC 4180 quoted fields).
 - **Line numbers** that follow word wrap, plus wrap and auto-save toggles.
 - **Syntax highlighting** for JavaScript/TypeScript, JSON, CSS, Python, shell,
-  Ruby, SQL, YAML, TOML, the C family, Go, Rust and Lua. Large files and formats
-  without a tokenizer stay plain rather than guessing.
+  Ruby, SQL, YAML, TOML, the C family, Go, Rust, Lua and BSL (1C). A BSL module
+  is painted in the configurator's own colours: blue identifiers, red keywords
+  and operators, green comments, green-black strings and orange directives.
+  Files past 250 000 characters keep their colour by window: only the visible
+  rows are tokenised, so a multi-megabyte module scrolls and opens quickly.
+  A format without a tokenizer stays plain rather than guessing.
 - **Find and replace** with `Ctrl/Cmd+F`: literal, case toggle, match count,
   wrap-around next/previous, replace one or all.
 - **Tab / Shift+Tab indent**, and `Ctrl/Cmd+/` toggles a line comment.

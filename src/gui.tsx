@@ -74,7 +74,12 @@ import {
 import {
   detectLanguage,
   highlight,
+  highlightWindow,
+  windowRange,
+  MAX_HIGHLIGHT_CHARS,
+  type Language,
   type TokenKind,
+  type TokenWindow,
 } from "./highlight";
 
 // One palette for the source view. The host may define its own syntax colours;
@@ -86,7 +91,25 @@ const SYNTAX_COLOURS: Record<TokenKind, JSX.CSSProperties | undefined> = {
   string: { color: "var(--color-syntax-string, #3f9142)" },
   number: { color: "var(--color-syntax-number, #b0741b)" },
   literal: { color: "var(--color-syntax-literal, #2b7fd4)" },
+  meta: { color: "var(--color-syntax-meta, var(--color-syntax-keyword, #a15ce8))" },
 };
+
+// BSL in the configurator's own scheme (the palette MD Viewer uses): blue
+// identifiers, red keywords and operators, black strings and numbers, green
+// comments, dark-orange directives and preprocessor words. `light-dark()`
+// follows the app's color-scheme, so the muted set serves the dark theme.
+const BSL_COLOURS: Record<TokenKind, JSX.CSSProperties | undefined> = {
+  plain: { color: "light-dark(#0000ff, #7cb7ff)" },
+  comment: { color: "light-dark(#008000, #6cc070)" },
+  keyword: { color: "light-dark(#ff0000, #ff6b6b)" },
+  string: { color: "light-dark(#000000, #e6edf3)" },
+  number: { color: "light-dark(#000000, #e6edf3)" },
+  literal: { color: "light-dark(#ff0000, #ff6b6b)" },
+  meta: { color: "light-dark(#963200, #e0a060)" },
+};
+
+const syntaxColour = (language: Language, kind: TokenKind): JSX.CSSProperties | undefined =>
+  language === "bsl" ? BSL_COLOURS[kind] : SYNTAX_COLOURS[kind];
 import {
   crumbTrail,
   delimiterFor,
@@ -107,7 +130,7 @@ import { revealCommand } from "./reveal";
 
 // One source of truth for the build marker: `verify:live` and the diagnostics
 // action both report it.
-const GUI_VERSION = "gui v41";
+const GUI_VERSION = "gui v45";
 
 // The window cannot touch the filesystem, so every read and write crosses IPC.
 // `write` takes the content the panel believes is on disk and refuses when it
@@ -590,6 +613,8 @@ function Editor(props: {
   const [missing, setMissing] = createSignal<string | null>(null);
   // While an input method composes, the textarea must show its own text.
   const [composing, setComposing] = createSignal(false);
+  // The visible part of the text, for files past the full-highlight caps.
+  const [scrollBox, setScrollBox] = createSignal({ top: 0, height: 1, view: 1 });
   let findInput: HTMLInputElement | undefined;
   let paint: HTMLPreElement | undefined;
   const [view, setView] = createSignal<"source" | "preview" | "table">(
@@ -1228,11 +1253,25 @@ function Editor(props: {
   });
 
   const primaryView = () => (isTablePath(props.path) ? "table" : "preview");
-  // Highlighting is skipped for a format we cannot colour, a file past the size
-  // cap, and while an IME composes, because the textarea has to show that text.
-  const tokens = createMemo(() => {
-    if (composing() || text() === "") return undefined;
-    return highlight(text(), detectLanguage(props.path));
+  // Highlighting is skipped while an IME composes, because the textarea has to
+  // show that text, and for a format we cannot colour. A file past the caps is
+  // coloured by window: only the visible rows get tokens, and the rest of the
+  // overlay stays plain text, so a multi-megabyte module still opens fast.
+  const language = createMemo(() => detectLanguage(props.path));
+  const tokens = createMemo((): TokenWindow | undefined => {
+    if (composing() || text() === "" || language() === "plain") return undefined;
+    const content = text();
+    if (content.length <= MAX_HIGHLIGHT_CHARS) {
+      const full = highlight(content, language());
+      if (full) return { before: "", tokens: full, after: "" };
+    }
+    const { top, height, view } = scrollBox();
+    const range = windowRange(
+      content,
+      height > 0 ? top / height : 0,
+      height > 0 ? (top + view) / height : 0,
+    );
+    return highlightWindow(content, language(), range.start, range.end);
   });
   const table = createMemo(() =>
     isTablePath(props.path)
@@ -1273,6 +1312,13 @@ function Editor(props: {
     if (!field || !paint) return;
     paint.style.width = `${field.clientWidth}px`;
     paint.style.height = `${field.clientHeight}px`;
+    // The window for a large file follows the field's real metrics; compare
+    // first, or every frame would re-tokenise the same window.
+    const next = { top: field.scrollTop, height: field.scrollHeight, view: field.clientHeight };
+    const prev = scrollBox();
+    if (prev.top !== next.top || prev.height !== next.height || prev.view !== next.view) {
+      setScrollBox(next);
+    }
   }
 
   function measure() {
@@ -2154,13 +2200,18 @@ function Editor(props: {
                       color: "inherit",
                     }}
                   >
-                    <For each={list()}>
+                    {/* Text before the highlighted window stays plain. */}
+                    {list().before}
+                    <For each={list().tokens}>
                       {(token) => (
-                        <span style={SYNTAX_COLOURS[token.kind]}>
+                        <span style={syntaxColour(language(), token.kind)}>
                           {token.text}
                         </span>
                       )}
                     </For>
+                    {/* Outside the highlighted window the text stays plain, so a
+                        huge file lays out as text nodes instead of spans. */}
+                    {list().after}
                     {/* Keeps the last, empty line as tall as the textarea's. */}
                     <span>{"\u200b"}</span>
                   </pre>
@@ -2180,6 +2231,14 @@ function Editor(props: {
                   if (paint) {
                     paint.scrollTop = field.scrollTop;
                     paint.scrollLeft = field.scrollLeft;
+                  }
+                  const prev = scrollBox();
+                  if (prev.top !== field.scrollTop || prev.height !== field.scrollHeight) {
+                    setScrollBox({
+                      top: field.scrollTop,
+                      height: field.scrollHeight,
+                      view: field.clientHeight,
+                    });
                   }
                 }}
               onPaste={(event) => {

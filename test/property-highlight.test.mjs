@@ -5,7 +5,9 @@ import {
   MAX_HIGHLIGHT_CHARS,
   detectLanguage,
   highlight,
+  highlightWindow,
   tokenize,
+  windowRange,
 } from "./.build/highlight.mjs";
 import { FUZZ } from "./fixtures/fuzz.mjs";
 
@@ -28,6 +30,7 @@ const LANGUAGES = [
   "go",
   "rust",
   "lua",
+  "bsl",
 ];
 
 test("tokens reproduce the input for every language", () => {
@@ -58,6 +61,45 @@ test("highlight returns undefined only for plain or oversized input", () => {
         }
         if (!tokens) return;
         assert.equal(tokens.map((token) => token.text).join(""), text);
+      },
+    ),
+    FUZZ,
+  );
+});
+
+test("a window reproduces the text and never crosses its lines", () => {
+  fc.assert(
+    fc.property(
+      fc.string({ maxLength: 200 }),
+      fc.constantFrom(...LANGUAGES),
+      fc.double({ min: -0.5, max: 1.5, noNaN: true }),
+      fc.double({ min: -0.5, max: 1.5, noNaN: true }),
+      fc.nat({ max: 50 }),
+      (text, language, a, b, margin) => {
+        const range = windowRange(text, a, b, margin);
+        assert.ok(range.start >= 0 && range.start <= range.end);
+        assert.ok(range.end <= text.length);
+        assert.ok(
+          range.start === 0 || text.charAt(range.start - 1) === "\n",
+          "window starts at a line start",
+        );
+        assert.ok(
+          range.end === text.length || text.charAt(range.end - 1) === "\n",
+          "window ends at a line end",
+        );
+
+        const win = highlightWindow(text, language, range.start, range.end);
+        if (language === "plain") {
+          assert.equal(win, undefined);
+          return;
+        }
+        assert.ok(win);
+        // The overlay only stays aligned because the three parts spell the file.
+        assert.equal(
+          win.before + win.tokens.map((token) => token.text).join("") + win.after,
+          text,
+        );
+        assert.ok(win.tokens.every((token) => token.text.length > 0));
       },
     ),
     FUZZ,

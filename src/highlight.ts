@@ -8,7 +8,7 @@
 // Pure, so the tests can assert the one thing that must never break: the
 // concatenated tokens reproduce the input exactly, byte for byte.
 
-export type TokenKind = "plain" | "comment" | "string" | "number" | "keyword" | "literal";
+export type TokenKind = "plain" | "comment" | "string" | "number" | "keyword" | "literal" | "meta";
 
 export type Token = { text: string; kind: TokenKind };
 
@@ -27,6 +27,7 @@ export type Language =
   | "go"
   | "rust"
   | "lua"
+  | "bsl"
   | "plain";
 
 type Spec = {
@@ -40,6 +41,18 @@ type Spec = {
   fold?: boolean;
   keywords: ReadonlySet<string>;
   literals?: ReadonlySet<string>;
+  /**
+   * Prefix characters that begin a meta token: `&НаСервере` and `#Область` in
+   * BSL. The prefix itself is part of the token; the word after it must match
+   * isWord, so a bare `#` or `&` stays plain.
+   */
+  meta?: readonly string[];
+  /** Single characters painted like keywords: operators and delimiters. */
+  symbols?: ReadonlySet<string>;
+  /** A continuation character (BSL `|`) starts a string that ends at newline. */
+  continuation?: string;
+  /** `""` inside a double-quoted string is an escaped quote, as in BSL. */
+  doubleEscape?: boolean;
 };
 
 const set = (words: string) => new Set(words.split(/\s+/).filter(Boolean));
@@ -100,6 +113,25 @@ const LUA = set(`
   in nil true false and or not goto
 `);
 
+// BSL keeps its Russian keywords and accepts English synonyms for all of them,
+// so both lists live here. Identifiers and built-in functions stay plain: the
+// configurator paints them like the rest of the code.
+const BSL = set(`
+  procedure endprocedure function endfunction export var variable value
+  if then else elsif endif for each to do enddo while loop try except endtry
+  raise return break continue not and or new goto async await execute eval
+  процедура конецпроцедуры функция конецфункции экспорт перем знач
+  если тогда иначе иначеесли конецесли для каждого из по конеццикла
+  пока цикл попытка исключение конецпопытки вызватьисключение
+  возврат прервать продолжить не и или новый перейти далее асинх ждать
+`);
+const BSL_LITERALS = set(`
+  null true false undefined
+  null истина ложь неопределено
+`);
+// Operators and delimiters, as the configurator paints them.
+const BSL_SYMBOLS = set("= + - * / < > ; ( ) , . ? [ ] % :");
+
 const BOOLS = set("true false null");
 const YAML_BOOLS = set("true false null yes no on off");
 
@@ -152,6 +184,18 @@ const SPECS: Record<Language, Spec> = {
     literals: YAML_BOOLS,
   },
   lua: { line: "--", quotes: ['"', "'"], escapes: true, keywords: LUA, literals: BOOLS },
+  bsl: {
+    line: "//",
+    quotes: ['"', "'"],
+    escapes: false,
+    doubleEscape: true,
+    continuation: "|",
+    meta: ["&", "#"],
+    symbols: BSL_SYMBOLS,
+    fold: true,
+    keywords: BSL,
+    literals: BSL_LITERALS,
+  },
   plain: { quotes: [], escapes: false, keywords: new Set() },
 };
 
@@ -171,6 +215,7 @@ const EXTENSIONS: Record<string, Language> = {
   go: "go",
   rs: "rust",
   lua: "lua",
+  bsl: "bsl", os: "bsl",
 };
 
 /** The language for a path, or "plain" for a format without a tokenizer. */
@@ -179,8 +224,11 @@ export function detectLanguage(path: string): Language {
   return EXTENSIONS[extension] ?? "plain";
 }
 
-const isWordStart = (char: string) => /[A-Za-z_$]/.test(char);
-const isWord = (char: string) => /[A-Za-z0-9_$]/.test(char);
+// Words carry Cyrillic as well: BSL keywords and identifiers are Russian, and
+// a plain-text Cyrillic word in another language matches no keyword set, so the
+// wider class is free for every language.
+const isWordStart = (char: string) => /[A-Za-z_$А-яЁё]/.test(char);
+const isWord = (char: string) => /[A-Za-z0-9_$А-яЁё]/.test(char);
 const isDigit = (char: string) => char >= "0" && char <= "9";
 
 /**
@@ -227,6 +275,15 @@ export function tokenize(text: string, language: Language): Token[] {
       continue;
     }
 
+    if (spec.meta?.includes(char)) {
+      if (isWordStart(text.charAt(index + 1))) {
+        let cursor = index + 1;
+        while (cursor < text.length && isWord(text.charAt(cursor))) cursor += 1;
+        emit(cursor, "meta");
+        continue;
+      }
+    }
+
     if (spec.quotes.includes(char)) {
       const triple = spec.triple === true && text.startsWith(char.repeat(3), index);
       const open = triple ? char.repeat(3) : char;
@@ -238,6 +295,12 @@ export function tokenize(text: string, language: Language): Token[] {
       let closed = false;
       while (cursor < text.length) {
         if (!triple && spec.escapes && text.charAt(cursor) === "\\") {
+          cursor += 2;
+          continue;
+        }
+        // In BSL a doubled quote is an escaped quote, not the end of the
+        // string: "say ""hi""" reads as say "hi".
+        if (!triple && spec.doubleEscape === true && text.startsWith(char.repeat(2), cursor)) {
           cursor += 2;
           continue;
         }
@@ -254,6 +317,23 @@ export function tokenize(text: string, language: Language): Token[] {
         continue;
       }
       emit(Math.min(cursor, text.length), "string");
+      continue;
+    }
+
+    // A BSL string continuation: the `|` at the start of a line keeps the
+    // string's colour to the end of the line, like the configurator draws it.
+    if (
+      spec.continuation !== undefined &&
+      char === spec.continuation &&
+      (index === 0 || /\s/.test(text.charAt(index - 1)))
+    ) {
+      const end = text.indexOf("\n", index);
+      emit(end === -1 ? text.length : end, "string");
+      continue;
+    }
+
+    if (spec.symbols?.has(char)) {
+      emit(index + 1, "keyword");
       continue;
     }
 
@@ -298,8 +378,67 @@ export function tokenize(text: string, language: Language): Token[] {
 }
 
 /** Above this the overlay is skipped and the textarea shows plain text. */
-export const MAX_HIGHLIGHT_CHARS = 80_000;
-export const MAX_TOKENS = 12_000;
+export const MAX_HIGHLIGHT_CHARS = 250_000;
+export const MAX_TOKENS = 25_000;
+
+/** The text before, inside and after a highlighted window. */
+export type TokenWindow = {
+  before: string;
+  tokens: Token[];
+  after: string;
+};
+
+/**
+ * The line-aligned slice of the text around the visible scroll ratio, widened
+ * by `marginChars` on each side. Ratios are clamped, so an empty text or a zero
+ * scroll still yields a valid range. The panel uses it for files past the
+ * full-highlight caps: only the visible rows get spans, the rest stays plain
+ * text, so a two-megabyte module costs as much as a screenful.
+ */
+export function windowRange(
+  text: string,
+  startRatio: number,
+  endRatio: number,
+  marginChars = 8_000,
+): { start: number; end: number } {
+  const clamp = (value: number) =>
+    Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0;
+  const from = clamp(Math.min(startRatio, endRatio));
+  const to = clamp(Math.max(startRatio, endRatio));
+  const margin = Math.max(0, marginChars);
+  let start = Math.max(0, Math.floor(from * text.length) - margin);
+  let end = Math.min(text.length, Math.max(start, Math.ceil(to * text.length) + margin));
+  if (start > 0) {
+    const newline = text.lastIndexOf("\n", start - 1);
+    start = newline === -1 ? 0 : newline + 1;
+  }
+  if (end < text.length) {
+    const newline = text.indexOf("\n", end);
+    end = newline === -1 ? text.length : newline + 1;
+  }
+  return { start, end };
+}
+
+/**
+ * Tokens for one window; the text outside it stays plain. Concatenating the
+ * three parts reproduces the input exactly, which is what keeps the overlay
+ * aligned with the textarea at any size.
+ */
+export function highlightWindow(
+  text: string,
+  language: Language,
+  start: number,
+  end: number,
+): TokenWindow | undefined {
+  if (language === "plain") return undefined;
+  const from = Math.max(0, Math.min(start, text.length));
+  const to = Math.max(from, Math.min(end, text.length));
+  return {
+    before: text.slice(0, from),
+    tokens: to > from ? tokenize(text.slice(from, to), language) : [],
+    after: text.slice(to),
+  };
+}
 
 /** Tokens for display, or undefined when the text is too big to highlight. */
 export function highlight(
