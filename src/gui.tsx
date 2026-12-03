@@ -4,6 +4,7 @@ import {
   ErrorBoundary,
   For,
   Show,
+  createComputed,
   createEffect,
   createMemo,
   createSignal,
@@ -12,6 +13,7 @@ import {
   on,
   type JSX,
 } from "solid-js";
+import { createStore, reconcile } from "solid-js/store";
 import { Schema } from "effect";
 import {
   Command,
@@ -107,7 +109,7 @@ import { revealCommand } from "./reveal";
 
 // One source of truth for the build marker: `verify:live` and the diagnostics
 // action both report it.
-const GUI_VERSION = "gui v41";
+const GUI_VERSION = "gui v42";
 
 // The window cannot touch the filesystem, so every read and write crosses IPC.
 // `write` takes the content the panel believes is on disk and refuses when it
@@ -2611,6 +2613,13 @@ function TreeRail(props: {
   );
   /* eslint-enable solid/reactivity */
 
+  // flattenTree builds new row objects on every run and <For> matches rows by
+  // identity, so a toggle or a finished load rebuilt every row: the clicked
+  // button lost focus mid-swap and the pane jumped to the top. Reconciled by
+  // path, a row keeps its node and only the fields that changed update.
+  const [rows, setRows] = createStore<TreeRow[]>([]);
+  createComputed(() => setRows(reconcile(tree().rows, { key: "path" })));
+
   async function loadRoot(force = false) {
     setRootBusy(true);
     try {
@@ -2818,7 +2827,7 @@ function TreeRail(props: {
               >
                 {note("This workspace has no files.")}
               </Show>
-              <For each={tree().rows}>
+              <For each={rows}>
                 {(row) => {
                   const selected = () =>
                     !row.dir && sameTreePath(row.path, activeRelative());

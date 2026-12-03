@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import * as host from "@opencode/plugin/gui";
 import * as solid from "solid-js";
+import * as store from "solid-js/store";
 import { Schema } from "effect";
 
 // `test/contract.test.mjs` reads the source; this one loads the installed host
@@ -49,5 +50,7 @@ test("the host pieces the panel calls are callable", () => {
 test("solid and effect still provide what the panel imports", () => {
   for (const name of importedFrom("solid-js"))
     assert.ok(name in solid, `solid-js no longer exports ${name}`);
+  for (const name of importedFrom("solid-js/store"))
+    assert.ok(name in store, `solid-js/store no longer exports ${name}`);
   assert.equal(typeof Schema.Struct, "function");
 });
