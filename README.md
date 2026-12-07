@@ -65,7 +65,8 @@ open them to try the panel.</sub>
 - **Atomic writes** — temp file then rename, so a crash cannot truncate a file.
 - **Byte-faithful** — CRLF and UTF-8 BOM are preserved.
 - **Markdown preview** rendered by the app's timeline renderer, with a Source toggle.
-  Links inside a preview open in another tab.
+  Links inside a preview open in another tab, and task-list checkboxes are
+  clickable — a click flips `[ ]`/`[x]` in the source and autosaves.
 - **CSV/TSV table view** with row numbers and zebra rows (RFC 4180 quoted fields).
 - **Line numbers** that follow word wrap, plus wrap and auto-save toggles.
 - **Syntax highlighting** for JavaScript/TypeScript, JSON, CSS, Python, shell,

@@ -76,6 +76,7 @@ import {
   highlight,
   type TokenKind,
 } from "./highlight";
+import { taskLineNumbers, toggleTaskAt } from "./tasks";
 
 // One palette for the source view. The host may define its own syntax colours;
 // these fallbacks are mid-tone so they read on a light and a dark panel alike.
@@ -107,7 +108,7 @@ import { revealCommand } from "./reveal";
 
 // One source of truth for the build marker: `verify:live` and the diagnostics
 // action both report it.
-const GUI_VERSION = "gui v41";
+const GUI_VERSION = "gui v42";
 
 // The window cannot touch the filesystem, so every read and write crosses IPC.
 // `write` takes the content the panel believes is on disk and refuses when it
@@ -703,6 +704,47 @@ function Editor(props: {
     persist();
     scheduleAutosave();
   }
+
+  // The app's Markdown renderer draws task-list boxes disabled, so a read-only
+  // preview cannot toggle them. Re-enable them and write the flipped `[ ]`/`[x]`
+  // back into the buffer; autosave persists it like any other edit. The line
+  // arithmetic is in `tasks.ts`; this half is only the DOM wiring.
+  let previewEl: HTMLDivElement | undefined;
+
+  function bindTaskCheckboxes() {
+    const host = previewEl;
+    if (!host) return;
+    const boxes = host.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');
+    const rows = taskLineNumbers(text());
+    boxes.forEach((box, order) => {
+      const lineIndex = rows[order];
+      if (lineIndex === undefined) return;
+      box.disabled = false;
+      box.removeAttribute("disabled");
+      box.style.cursor = "pointer";
+      if (box.dataset.taskBound === "1") return;
+      box.dataset.taskBound = "1";
+      box.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        edit(toggleTaskAt(text(), lineIndex));
+      });
+    });
+  }
+
+  createEffect(() => {
+    if (view() !== "preview" || compare()) return;
+    const host = previewEl;
+    if (!host) return;
+    const observer = new MutationObserver(() => queueMicrotask(bindTaskCheckboxes));
+    observer.observe(host, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+    onCleanup(() => observer.disconnect());
+    queueMicrotask(bindTaskCheckboxes);
+  });
 
   // Best effort: keep the file being left before switching to another one.
   async function flushCurrent() {
@@ -2324,6 +2366,7 @@ function Editor(props: {
 
           <Show when={!compare() && view() === "preview"}>
             <div
+              ref={(el) => (previewEl = el)}
               style={{
                 flex: "1",
                 "min-height": "0",
