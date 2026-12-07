@@ -24,6 +24,9 @@
   diffs; nightly jobs raise the fuzz budget and file an issue with the failing
   seed, or report a host release that broke the suite. Bug reports now use an
   issue form that requires the diagnostics block.
+- **Markdown preview:** task-list checkboxes are clickable. The app renders
+  them disabled, so the preview re-enables them and a click flips `[ ]`/`[x]`
+  in the source, which autosaves like any other edit.
 
 ## 0.5.2
 

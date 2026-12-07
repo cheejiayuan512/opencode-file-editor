@@ -21,6 +21,7 @@ const entries = [
   "reveal",
   "browse",
   "tree",
+  "tasks",
 ];
 
 await rm(outdir, { recursive: true, force: true });
