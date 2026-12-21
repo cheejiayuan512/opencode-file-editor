@@ -150,7 +150,7 @@ export function commentToken(path: string): string | undefined {
   if (
     ["js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts", "java", "c", "h",
       "cpp", "hpp", "cc", "cs", "go", "rs", "swift", "kt", "kts", "scala",
-      "dart", "php", "proto", "gradle"].includes(extension)
+      "dart", "php", "proto", "gradle", "bsl", "os"].includes(extension)
   )
     return "//";
 
